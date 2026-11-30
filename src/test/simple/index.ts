@@ -15,6 +15,9 @@
     See https://creativecommons.org/licenses/by/4.0/deed.de
     endregion
 */
+/**
+ * Logs that the simple dummy module is running.
+ */
 export const main = () => {
     console.info('Running simple dummy module')
 }

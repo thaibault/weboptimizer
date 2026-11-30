@@ -28,6 +28,10 @@ test('browser', async (): Promise<void> => {
     if (browser.window)
         expect(browser.window.document).toHaveProperty('location')
 
+    /**
+     * Handles the window load event. Does nothing until it is replaced by the
+     * checking handler created with the promise.
+     */
     let onWindowLoaded: (event: Event) => void = () => {
         // Do nothing.
     }

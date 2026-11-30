@@ -33,6 +33,13 @@ type Process = (
     data: HTMLWebpackPluginBeforeEmitData
 ) => Promise<HTMLWebpackPluginBeforeEmitData>
 
+/**
+ * Runs the plugin's html post-processing on given html.
+ * @param html - Html to process.
+ * @param options - Plugin options.
+ * @param filename - Output file name.
+ * @returns A promise resolving to the processed data.
+ */
 const process = (
     html: string,
     options: Partial<HTMLTransformationOptions> = {},

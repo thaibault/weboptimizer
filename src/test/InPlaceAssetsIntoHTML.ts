@@ -29,6 +29,12 @@ import InPlaceAssetsIntoHTML from '../plugins/InPlaceAssetsIntoHTML'
 // region mockup
 type TagObject = HtmlWebpackPlugin.HtmlTagObject
 
+/**
+ * Creates an html tag object.
+ * @param tagName - Tag name.
+ * @param attributes - Tag attributes.
+ * @returns Created tag object.
+ */
 const createTag = (
     tagName: string, attributes: TagObject['attributes']
 ): TagObject => ({
@@ -58,8 +64,20 @@ const run = (
         'a.js': {source: () => 'window.a = 1'},
         'b.js': {source: () => 'window.b = 1'}
     }
+    /**
+     * Captures the plugin's "alterAssetTagGroups" hook callback. Passes given
+     * assets through until a callback has been registered.
+     * @param assets - Asset tag groups.
+     * @returns Processed asset tag groups.
+     */
     let alterAssetTagGroups: (assets: WebpackAssets) => WebpackAssets =
         (assets: WebpackAssets): WebpackAssets => assets
+    /**
+     * Captures the plugin's "afterEmit" hook callback. Passes given asset
+     * through until a callback has been registered.
+     * @param asset - Emitted asset data.
+     * @returns Processed asset data.
+     */
     let afterEmit: (asset: WebpackBaseAssets) => WebpackBaseAssets =
         (asset: WebpackBaseAssets): WebpackBaseAssets => asset
 
@@ -169,6 +187,11 @@ describe('InPlaceAssetsIntoHTML', (): void => {
         expect(assetNames).toStrictEqual(['a.css', 'a.js', 'b.js'])
     })
     test('in places matching style sheets', () => {
+        /**
+         * Creates a style sheet link tag object.
+         * @param attributes - Attributes to overwrite defaults with.
+         * @returns Created tag object.
+         */
         const createLink = (
             attributes: TagObject['attributes'] = {}
         ): TagObject => ({

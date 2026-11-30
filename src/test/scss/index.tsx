@@ -15,6 +15,9 @@
     See https://creativecommons.org/licenses/by/4.0/deed.de
     endregion
 */
+/**
+ * Logs that the dummy module with scss support is running.
+ */
 export const main = () => {
     console.info('Running extended dummy module with scss support')
 }

@@ -35,6 +35,10 @@ export class RemoveStyleOnlyScripts {
     }
     private options: RemoveStyleOnlyScriptsOptions
 
+    /**
+     * Initializes the plugin with given options merged into the default ones.
+     * @param options - Plugin options.
+     */
     constructor(options: Partial<RemoveStyleOnlyScriptsOptions> = {}) {
         this.options = {...this.defaultOptions, ...options} as
             RemoveStyleOnlyScriptsOptions
@@ -99,6 +103,11 @@ export class RemoveStyleOnlyScripts {
         return true
     }
 
+    /**
+     * Removes java script files of style only chunks while processing
+     * compilation assets.
+     * @param compiler - Webpack compiler to apply the plugin to.
+     */
     apply(compiler: Compiler): void {
         const name = 'RemoveStyleOnlyScripts'
 

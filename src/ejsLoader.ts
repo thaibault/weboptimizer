@@ -141,6 +141,16 @@ export const loader = async function(
             '!'
         )
 
+    /**
+     * Creates a template function for given template file path (or template
+     * content if the "isString" option is set) which renders it with given
+     * locals through the given number of compile steps.
+     * @param template - Template file path or content.
+     * @param nestedGivenOptions - Compiler options to use.
+     * @param compileSteps - Number of alternating compile and evaluation steps
+     * to perform.
+     * @returns Template function resolving to the rendered result.
+     */
     const compile: CompileFunction = (
         template: string,
         nestedGivenOptions = givenOptions.compiler,
@@ -154,6 +164,16 @@ export const loader = async function(
         const givenLocals: Array<unknown> =
             ([] as Array<unknown>).concat(locals)
 
+        /**
+         * Resolves and renders given template request (as used by "include"
+         * within templates). Additional locals can be provided via an
+         * evaluated query string. Resolved files without query which are no
+         * ejs templates are included as they are.
+         * @param request - Template request with an optional query.
+         * @param nestedLocals - Locals to render the included template with.
+         * @returns A promise resolving to the rendered (or plain) file
+         * content.
+         */
         const importFile = async (
             request: string, nestedLocals: Mapping<unknown> = {}
         ): Promise<string> => {
@@ -232,6 +252,13 @@ export const loader = async function(
             )
         }
 
+        /**
+         * Minifies given html content. Legacy "html-minifier-terser" option
+         * names are mapped to their "html-minifier" counterparts and
+         * unsupported ones are removed.
+         * @param content - Html content to minify.
+         * @returns A promise resolving to the minified html.
+         */
         const compressHTML = (content: string): Promise<string> => {
             const minifierOptions: Mapping<unknown> = extend(
                 true,

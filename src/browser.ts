@@ -68,6 +68,12 @@ if (typeof TARGET_TECHNOLOGY === 'undefined' || TARGET_TECHNOLOGY === 'node') {
         }
     )
 
+    /**
+     * Renders given template into a new jsdom instance. Before parsing it the
+     * instance's window is registered as browser window, its loading states
+     * are tracked and all registered created listeners are triggered.
+     * @param template - Html template to render.
+     */
     const render = (template: string): void => {
         browser.DOM = JSDOM
         browser.initialized = true
@@ -195,6 +201,10 @@ export const getInitializedBrowser = async (
         NOTE: We have to define window globally before anything is loaded to
         ensure that all future instances share the same window object.
     */
+    /**
+     * Replaces the global window with the browser's one if requested and
+     * resolves the returned promise with the initialized browser.
+     */
     const wrappedCallback = (): void => {
         if (
             replaceWindow &&

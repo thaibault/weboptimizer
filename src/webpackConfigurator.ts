@@ -707,6 +707,14 @@ for (const contextReplacement of module.replacements.context)
 if (module.enforceDeduplication) {
     const absoluteContextPath: string = resolve(configuration.path.context)
 
+    /**
+     * Consolidates module requests into redundant package copies (nested
+     * "node_modules" folders or outside the context) onto an equal version
+     * found in a higher level location. Warns about different versions of the
+     * same package otherwise.
+     * @param result - Webpack resolve data to adapt.
+     * @returns A promise resolving when the request has been processed.
+     */
     const consolidator = async (
         result: WebpackExtendedResolveData
     ): Promise<void> => {
@@ -845,6 +853,12 @@ if (module.enforceDeduplication) {
 //// endregion
 /// endregion
 /// region loader helper
+/**
+ * Determines whether given file path (without loaders) is located in ignored,
+ * module or loader directories.
+ * @param filePath - File path to check.
+ * @returns Indicator.
+ */
 const isFilePathInDependencies = (filePath: string): boolean => {
     filePath = stripLoader(filePath)
 
@@ -874,6 +888,12 @@ if ([
     const options: Mapping<unknown> =
         module.preprocessor.javaScript.options ??= {}
     // NOTE: "./**" would not match any (relative) file path.
+    /**
+     * Converts given path into a glob matching everything below it relative to
+     * the context path.
+     * @param path - Path to convert.
+     * @returns Glob pattern.
+     */
     const toGlob = (path: string): string => {
         const relativePath: string = relative(configuration.path.context, path)
 
@@ -916,6 +936,17 @@ const scope = {
     loader
 }
 
+/**
+ * Evaluates given string expression against the loader scope or returns given
+ * value as it is.
+ * @param object - Expression to evaluate or value to return.
+ * @param givenOptions - Evaluation options.
+ * @param givenOptions.async - Indicates whether to evaluate asynchronously.
+ * @param givenOptions.filePath - File path to provide in the evaluation
+ * scope.
+ * @param givenOptions.type - Type to provide in the evaluation scope.
+ * @returns Evaluation result.
+ */
 const evaluateOrThrowError = <T = unknown>(
     object: unknown,
     givenOptions: {async?: boolean, filePath?: string; type?: string} = {}
@@ -937,8 +968,20 @@ const evaluateOrThrowError = <T = unknown>(
 
     return object as T
 }
+/**
+ * Creates a mapper function evaluating given values for given type.
+ * @param type - Type to provide in the evaluation scope.
+ * @param async - Indicates whether to evaluate asynchronously.
+ * @returns Mapper function.
+ */
 const createEvaluateMapper = <T = unknown>(type: string, async = false) =>
     (value: unknown): T => evaluateOrThrowError<T>(value, {async, type})
+/**
+ * Evaluates given additional loader configuration into a webpack loader
+ * configuration.
+ * @param loaderConfiguration - Configuration to evaluate.
+ * @returns Webpack loader configuration.
+ */
 const evaluateAdditionalLoaderConfiguration = (
     loaderConfiguration: AdditionalLoaderConfiguration
 ): WebpackLoaderConfiguration => ({
@@ -957,9 +1000,22 @@ const evaluateAdditionalLoaderConfiguration = (
     )
 })
 
+/**
+ * Determines include paths consisting of given path and all module location
+ * directory paths.
+ * @param path - Path to include first.
+ * @returns Normalized paths.
+ */
 const getIncludingPaths = (path: string): Array<string> =>
     normalizePaths([path].concat(module.locations.directoryPaths))
 
+/**
+ * Resolves given style module request for postcss imports. Prefers configured
+ * module aliases and falls back to exported style paths of packages.
+ * @param name - Module request to resolve.
+ * @param context - Directory to resolve from.
+ * @returns Resolved path or given name.
+ */
 const postCSSResolver = (name: string, context: string) => {
     for (const [source, target] of Object.entries(configuration.module.aliases))
         if (source.startsWith(name))
@@ -1788,6 +1844,11 @@ for (const [chunkName, moduleIDs] of Object.entries(
 
 if (generatedBarrelModuleFilePaths.length)
     pluginInstances.push({apply: (compiler: Compiler): void => {
+        /**
+         * Removes all generated barrel entry modules. Failures are logged
+         * only.
+         * @returns A promise resolving when all files have been processed.
+         */
         const removeGeneratedBarrelModules = async (): Promise<void> => {
             for (const filePath of generatedBarrelModuleFilePaths)
                 try {

@@ -36,11 +36,22 @@ export class HTMLTransformation {
     private defaultOptions: Partial<HTMLTransformationOptions> = {}
     private options: HTMLTransformationOptions
 
+    /**
+     * Initializes the plugin with given options merged into the default ones.
+     * @param options - Plugin options.
+     */
     constructor(options: Partial<HTMLTransformationOptions> = {}) {
         this.options = {...this.defaultOptions, ...options} as
             HTMLTransformationOptions
     }
 
+    /**
+     * Post-processes a generated html file. Removes everything following the
+     * configured hash query parameter in linked asset urls and runs configured
+     * post compilation steps for the corresponding html file.
+     * @param data - Html plugin data to process.
+     * @returns A promise resolving to the processed data.
+     */
     private async process(
         data: HTMLWebpackPluginBeforeEmitData
     ): Promise<HTMLWebpackPluginBeforeEmitData> {
@@ -165,6 +176,10 @@ export class HTMLTransformation {
         return data
     }
 
+    /**
+     * Hooks html post-processing into the html plugin's before emit step.
+     * @param compiler - Webpack compiler to apply the plugin to.
+     */
     apply(compiler: Compiler): void {
         compiler.hooks.compilation.tap(
             'WebOptimizer',

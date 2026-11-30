@@ -384,15 +384,22 @@ const main = async (
                 'test:coverage:report'
             ].includes(commandLineArguments[2])) {
                 let tidiedUp = false
+                /**
+                 * Tidies up after the build process (only once). Makes emitted
+                 * java script entry files of known build types with a java
+                 * script output executable and removes all configured tidy up
+                 * paths and globs. Works synchronously since it is used as
+                 * close handler.
+                 */
                 const tidyUp = (): void => {
-                    /*
-                        Determines all none javaScript entities which have been
-                        emitted as single module to remove.
-                    */
                     if (tidiedUp)
                         return
 
                     tidiedUp = true
+                    /*
+                        Makes all emitted entry chunks of a known build type
+                        with a java script output executable.
+                    */
                     for (const [chunkName, chunk] of Object.entries(
                         configuration.injection.entry.normalized
                     ))
@@ -507,6 +514,11 @@ const main = async (
                         childProcessOptions
                     )
 
+                    /**
+                     * Copies configured additional files and directories from
+                     * the source to the target location and tidies up
+                     * afterward.
+                     */
                     const copyAdditionalFilesAndTidyUp: ProcedureFunction = (
                     ): void => {
                         for (
@@ -641,6 +653,12 @@ const main = async (
             }
             // endregion
             // region handle remaining tasks
+            /**
+             * Runs all configured tasks of given command line type whose
+             * indicator evaluates to a truthy value as child processes and
+             * collects their close promises.
+             * @param type - Command line task type to handle.
+             */
             const handleTask = (type: keyof CommandLineArguments): void => {
                 const tasks: Array<Command> =
                     Array.isArray(configuration.commandLine[type]) ?
@@ -730,6 +748,11 @@ const main = async (
             // endregion
         }
         let finished = false
+        /**
+         * Triggers all registered close event handlers once when the process
+         * closes.
+         * @param parameters - Close event arguments to forward.
+         */
         const closeHandler: ProcessHandler = (
             ...parameters: Array<unknown>
         ): void => {

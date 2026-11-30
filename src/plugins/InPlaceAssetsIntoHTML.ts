@@ -30,11 +30,21 @@ export class InPlaceAssetsIntoHTML {
     private defaultOptions: Partial<InPlaceAssetsIntoHTMLOptions> = {}
     private options: InPlaceAssetsIntoHTMLOptions
 
+    /**
+     * Initializes the plugin with given options merged into the default ones.
+     * @param options - Plugin options.
+     */
     constructor(options: Partial<InPlaceAssetsIntoHTMLOptions> = {}) {
         this.options = {...this.defaultOptions, ...options} as
             InPlaceAssetsIntoHTMLOptions
     }
 
+    /**
+     * Hooks into the html plugin to in-place configured java script and style
+     * sheet assets into their tags. In-placed assets are removed from the
+     * compilation after emitting.
+     * @param compiler - Webpack compiler to apply the plugin to.
+     */
     apply(compiler: Compiler): void {
         let publicPath: string =
             compiler.options.output.publicPath as string || ''
@@ -57,6 +67,16 @@ export class InPlaceAssetsIntoHTML {
                 hooks.alterAssetTagGroups.tap(
                     'inPlaceHTMLAssets',
                     (assets: WebpackAssets): WebpackAssets => {
+                        /**
+                         * Replaces given script or style sheet link tag with
+                         * an inline one containing the referenced asset's
+                         * content if it matches the configured patterns for
+                         * given position.
+                         * @param type - Position of the tag ("head" or
+                         * "body").
+                         * @param tag - Tag to process.
+                         * @returns Given tag or its in-placed replacement.
+                         */
                         const inPlace = (
                             type: keyof InPlaceAssetConfiguration,
                             tag: HtmlWebpackPlugin.HtmlTagObject
