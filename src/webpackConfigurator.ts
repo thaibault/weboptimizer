@@ -167,66 +167,25 @@ const postcssURL =
         'postcss-url'
     ))?.default
 /**
- * Converts given cssnano options from the preset name based format (cssnano
- * < 10), e.g. '{preset: ["default", {pluginName: false}]}', into the format
- * needed by cssnano >= 10 which only accepts imported preset functions
- * together with "disable" and "options" lists. Plugin settings for plugins
- * which are not part of the chosen preset are dropped since older cssnano
- * versions ignored them as well. If no imported preset can be found (cssnano
- * < 10) given options are returned unchanged.
+ * Resolves a preset name (e.g. "default", "lite" or "advanced") given as
+ * "preset" option into the corresponding preset function exported by cssnano
+ * since configurations given as JSON can not reference functions directly.
  * @param options - Options for cssnano to normalize.
  * @returns A promise resolving to the normalized options.
  */
 const normalizeCSSnanoOptions = async (
     options: PlainObject
 ): Promise<Mapping<unknown>> => {
-    const givenPreset = options.preset as unknown
-    if (!(
-        typeof givenPreset === 'string' ||
-        Array.isArray(givenPreset) && typeof givenPreset[0] === 'string'
-    ))
+    if (typeof options.preset !== 'string')
         return options
-
-    const [name, presetOptions = {}] = (
-        Array.isArray(givenPreset) ? givenPreset : [givenPreset]
-    ) as [string, Mapping<unknown>?]
 
     const preset = (await optionalImport<{default?: AnyFunction}>(
-        `cssnano/presets/${name}`
+        `cssnano/presets/${options.preset}`
     ))?.default
     if (!preset)
-        return options
+        throw new Error(`Unknown cssnano preset "${options.preset}" given.`)
 
-    const presetEntries = (preset as unknown as Mapping<unknown>)[
-        Symbol.for('cssnano.presetEntries') as unknown as string
-    ]
-    const knownPluginNames = new Set<string>(
-        Array.isArray(presetEntries) ?
-            (presetEntries as Array<[unknown, string]>).map(
-                ([, pluginName]) => pluginName
-            ) :
-            []
-    )
-
-    const disable: Array<string> = []
-    const pluginOptions: Mapping<PlainObject> = {}
-    for (const [pluginName, value] of Object.entries(presetOptions))
-        if (knownPluginNames.has(pluginName))
-            if (
-                value === false ||
-                isPlainObject(value) && value.exclude === true
-            )
-                disable.push(pluginName)
-            else if (isPlainObject(value))
-                pluginOptions[pluginName] = value
-
-    const result: Mapping<unknown> = {...options, preset}
-    if (disable.length)
-        result.disable = disable
-    if (Object.keys(pluginOptions).length)
-        result.options = pluginOptions
-
-    return result
+    return {...options, preset}
 }
 /// endregion
 export const log = new Logger({name: 'weboptimizer.webpack-configurator'})
