@@ -121,7 +121,7 @@
     "@typescript-eslint/parser": "^8.74.0",
     "core-js": "^3.51.0",
     "css-loader": "^7.1.5",
-    "cssnano": "^9.9.0",
+    "cssnano": "^10.0.0",
     "eslint": "^10.15.0",
     "eslint-config-google": "^0.14.0",
     "eslint-plugin-jsdoc": "^65.5.6",
@@ -981,16 +981,7 @@
         },
         "optimizer": {
           "cssnano": {
-            "preset": [
-              "default",
-              "#: The autoprefixer has to be disabled in this context since it would remove all needed vendor prefixes from the preceding processing (every prefix should be needed here).",
-              {
-                "autoprefixer": false,
-                "discardUnused": {
-                  "__evaluate__": "!self.library"
-                }
-              }
-            ]
+            "preset": "default"
           },
           "data": {
             "exclude": null,
