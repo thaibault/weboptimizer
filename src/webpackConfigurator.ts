@@ -422,7 +422,7 @@ pluginInstances.push({apply: (compiler: Compiler): void => {
                                     new WebpackRawSource(
                                         configuration.assetPattern[type]
                                             .pattern.replace(
-                                                /\{1\}/g,
+                                                /\{1}/g,
                                                 source.replace(/\$/g, '$$$')
                                             )
                                     )
