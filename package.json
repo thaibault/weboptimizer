@@ -506,7 +506,7 @@
               },
               "--ignore-pattern",
               {
-                "__evaluate__": "`'${self.path.target.base.substring(currentPath.length + 1) ? path.relative(currentPath, self.path.target.base, '**') : \"*.((bundle)|(compiled)).*\"}'`"
+                "__evaluate__": "`'${self.path.target.base.substring(currentPath.length + 1) ? path.join(path.relative(currentPath, self.path.target.base), '**') : \"*.((bundle)|(compiled)).*\"}'`"
               },
               "--ignore-pattern",
               {
@@ -514,7 +514,7 @@
               },
               "--no-warn-ignored",
               {
-                "__evaluate__": "`'${self.path.source.base}**/*.{jsx,ts,tsx}'`"
+                "__evaluate__": "`'${path.join(self.path.source.base, '**/*.{jsx,ts,tsx}')}'`"
               }
             ],
             "command": "eslint",
