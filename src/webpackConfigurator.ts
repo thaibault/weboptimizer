@@ -16,37 +16,18 @@
 */
 // region imports
 import type {
-    EvaluationResult,
-    Mapping,
-    PlainObject,
-    PositiveEvaluationResult,
-    RecursivePartial,
-    Unpacked
+    Mapping, PlainObject, RecursivePartial, Unpacked
 } from 'clientnode'
 import type {Transformer as PostcssTransformer} from 'postcss'
 import type PostcssNode from 'postcss/lib/node'
-import type {
-    Chunk,
-    Compiler,
-    Compilation as CompilationType,
-    IgnorePlugin as IgnorePluginType,
-    RuleSetRule
-} from 'webpack'
-import type {
-    InjectManifestOptions as WorkboxInjectManifestOptions
-} from 'workbox-build'
+import type {Chunk, RuleSetRule, WebpackPluginInstance} from 'webpack'
 
 import type {LoaderConfiguration as EJSLoaderConfiguration} from './ejsLoader'
-import type {
-    EntryBarrelResult
-} from './webpackConfiguratorParts/entryBarrel'
+import type {EntryBarrelResult} from './webpackConfiguratorParts/entryBarrel'
 import type {
     AdditionalLoaderConfiguration,
-    AssetPathConfiguration,
     GenericLoader,
     HTMLConfiguration,
-    IgnorePattern,
-    InPlaceConfiguration,
     Loader,
     ResolvedConfiguration,
     RuleSet,
@@ -59,12 +40,10 @@ import type {
 } from './type'
 
 import {
-    evaluate,
     evaluateOrThrowError as evaluateOrThrowErrorBase,
     escapeRegularExpressions,
     extend,
     importFilesystemAPI,
-    isFileSync,
     isPlainObject,
     Logger,
     mask,
@@ -75,28 +54,12 @@ import {
 import {extname, join, relative, resolve} from 'path'
 import util from 'util'
 import webpack from 'webpack'
-const {
-    Compilation,
-    ContextReplacementPlugin,
-    DefinePlugin,
-    HotModuleReplacementPlugin,
-    IgnorePlugin,
-    NormalModuleReplacementPlugin,
-    ProvidePlugin,
-    sources: {RawSource: WebpackRawSource}
-} = webpack
+const {HotModuleReplacementPlugin} = webpack
 
 import getConfiguration from './configurator'
 import {
-    determineAssetType,
-    determineStyleExport,
-    isFilePathInLocation,
-    normalizePaths,
-    stripLoader
+    determineStyleExport, isFilePathInLocation, normalizePaths, stripLoader
 } from './helper'
-import InPlaceAssetsIntoHTML from './plugins/InPlaceAssetsIntoHTML'
-import HTMLTransformation from './plugins/HTMLTransformation'
-import RemoveStyleOnlyScripts from './plugins/RemoveStyleOnlyScripts'
 import {
     createModuleConsolidationPlugin
 } from './webpackConfiguratorParts/deduplication'
@@ -122,6 +85,19 @@ import {
     postcssURL,
     updateRule
 } from './webpackConfiguratorParts/optionalImports'
+import {
+    createBuildEnvironmentPlugins,
+    createContextReplacementPlugins,
+    createFaviconPlugins,
+    createHTMLPlugins,
+    createHTMLTransformationPlugins,
+    createIgnorePlugins,
+    createInPlaceAssetsPlugins,
+    createModulePatternPlugins,
+    createModuleReplacementPlugins,
+    createOfflinePlugins,
+    createStyleExtractionPlugins
+} from './webpackConfiguratorParts/plugins'
 
 // Wait until optional filesystem modules have been loaded.
 await importFilesystemAPI()
@@ -134,7 +110,6 @@ Logger.configureAllInstances({
 })
 
 const plugins: WebpackPlugins = await loadPlugins()
-
 // endregion
 const configuration: ResolvedConfiguration = await getConfiguration()
 Logger.configureAllInstances({level: configuration.debug ? 'debug' : 'warn'})
@@ -145,200 +120,38 @@ const libraryName = determineLibraryName(configuration)
 /// region plugins
 const pluginInstances: WebpackConfiguration['plugins'] = []
 //// region define modules to ignore
-for (const pattern of ([] as Array<IgnorePattern>).concat(
-    configuration.injection.ignorePattern
-)) {
-    if (typeof (pattern as {contextRegExp: string}).contextRegExp === 'string')
-        (pattern as {contextRegExp: RegExp}).contextRegExp =
-            new RegExp((pattern as {contextRegExp: string}).contextRegExp)
-
-    if (
-        typeof (pattern as {resourceRegExp: string}).resourceRegExp ===
-            'string'
-    )
-        (pattern as {resourceRegExp: RegExp}).resourceRegExp =
-            new RegExp((pattern as {resourceRegExp: string}).resourceRegExp)
-
-    pluginInstances.push(
-        new IgnorePlugin(pattern as IgnorePluginType['options'])
-    )
-}
+pluginInstances.push(...createIgnorePlugins(configuration))
 //// endregion
 //// region define modules to replace
-for (const [source, replacement] of Object.entries(
-    module.replacements.normal
-)) {
-    const search = new RegExp(source)
-
-    pluginInstances.push(new NormalModuleReplacementPlugin(
-        search,
-        (resource: {request: string}): void => {
-            resource.request = resource.request.replace(search, replacement)
-        }
-    ))
-}
+pluginInstances.push(...createModuleReplacementPlugins(configuration))
 //// endregion
 //// region generate html file
-let htmlAvailable = false
-if (plugins.HTML)
-    for (const htmlConfiguration of configuration.files.html)
-        if (isFileSync(htmlConfiguration.template.filePath)) {
-            pluginInstances.push(new plugins.HTML({
-                ...htmlConfiguration,
-                template: htmlConfiguration.template.request
-            }))
-            htmlAvailable = true
-        }
+const htmlPluginInstances: Array<WebpackPluginInstance> =
+    createHTMLPlugins(configuration, plugins)
+const htmlAvailable: boolean = htmlPluginInstances.length > 0
+pluginInstances.push(...htmlPluginInstances)
 //// endregion
 //// region generate favicons
-if (
-    htmlAvailable &&
-    Object.prototype.hasOwnProperty.call(configuration, 'favicon') &&
-    plugins.Favicon &&
-    isFileSync(([] as Array<string>).concat(configuration.favicon.logo)[0])
-)
-    pluginInstances.push(new plugins.Favicon(configuration.favicon))
+pluginInstances.push(...createFaviconPlugins(
+    configuration, plugins, htmlAvailable
+))
 //// endregion
 //// region provide offline functionality
-if (
-    htmlAvailable &&
-    configuration.offline &&
-    Object.prototype.hasOwnProperty.call(plugins, 'offline')
-) {
-    if (!['serve', 'test:browser'].includes(
-        configuration.givenCommandLineArguments[2]
-    ))
-        for (const [name, extension] of Object.entries({
-            cascadingStyleSheet: 'css',
-            javaScript: 'js'
-        })) {
-            const type: keyof InPlaceConfiguration =
-                name as keyof InPlaceConfiguration
-            if (configuration.inPlace[type]) {
-                const matches: Array<string> =
-                    Object.keys(configuration.inPlace[type])
-                if (!Array.isArray(configuration.offline.common.excludeChunks))
-                    configuration.offline.common.excludeChunks = []
-                for (const name of matches)
-                    configuration.offline.common.excludeChunks.push(
-                        relative(
-                            configuration.path.target.base,
-                            configuration.path.target.asset[
-                                type as keyof AssetPathConfiguration
-                            ]
-                        ) +
-                        `${name}.${extension}?${configuration.hashAlgorithm}=*`
-                    )
-            }
-        }
-
-    if (plugins.offline) {
-        if (
-            ([] as Array<string>)
-                .concat(configuration.offline.use)
-                .includes('injectionManifest')
-        )
-            pluginInstances.push(new plugins.offline.InjectManifest(
-                extend<WorkboxInjectManifestOptions>(
-                    true,
-                    configuration.offline.common,
-                    configuration.offline.injectionManifest
-                )
-            ))
-        if (
-            ([] as Array<string>)
-                .concat(configuration.offline.use)
-                .includes('generateServiceWorker')
-        )
-            pluginInstances.push(new plugins.offline.GenerateSW(extend(
-                true,
-                configuration.offline.common,
-                configuration.offline.generateServiceWorker
-            )))
-    }
-}
+pluginInstances.push(...createOfflinePlugins(
+    configuration, plugins, htmlAvailable
+))
 //// endregion
 //// region provide build environment
-if (Object.prototype.hasOwnProperty.call(
-    configuration.buildContext, 'definitions'
-))
-    pluginInstances.push(
-        new DefinePlugin(configuration.buildContext.definitions)
-    )
-if (module.provide)
-    pluginInstances.push(new ProvidePlugin(module.provide))
+pluginInstances.push(...createBuildEnvironmentPlugins(configuration))
 //// endregion
 //// region modules/assets
 ///// region apply module pattern
-pluginInstances.push({apply: (compiler: Compiler): void => {
-    const name = 'ApplyModulePattern'
-
-    compiler.hooks.compilation.tap(
-        name,
-        (compilation: CompilationType): void => {
-            compilation.hooks.processAssets.tap(
-                {
-                    name,
-                    additionalAssets: true,
-                    stage: Compilation.PROCESS_ASSETS_STAGE_ADDITIONS
-                },
-                (assets): void => {
-                    for (const [request, asset] of Object.entries(assets)) {
-                        const filePath: string = request.replace(/\?[^?]+$/, '')
-                        const type: null | string = determineAssetType(
-                            filePath,
-                            configuration.buildContext.types,
-                            configuration.path
-                        )
-
-                        if (
-                            type &&
-                            Object.prototype.hasOwnProperty.call(
-                                configuration.assetPattern, type
-                            ) &&
-                            (new RegExp(
-                                configuration.assetPattern[type]
-                                    .includeFilePathRegularExpression
-                            )).test(filePath) &&
-                            !(new RegExp(
-                                configuration.assetPattern[type]
-                                    .excludeFilePathRegularExpression
-                            )).test(filePath)
-                        ) {
-                            const source: Buffer | string = asset.source()
-                            if (typeof source === 'string')
-                                compilation.assets[request] =
-                                    new WebpackRawSource(
-                                        configuration.assetPattern[type]
-                                            .pattern.replace(
-                                                /\{1}/g,
-                                                source.replace(/\$/g, '$$$')
-                                            )
-                                    )
-                        }
-                    }
-                }
-            )
-        }
-    )
-}})
+pluginInstances.push(...createModulePatternPlugins(configuration))
 ///// endregion
 ///// region in-place configured assets in the main HTML file
-if (
-    plugins.HTML &&
-    htmlAvailable &&
-    !['serve', 'test:browser']
-        .includes(configuration.givenCommandLineArguments[2]) &&
-    configuration.inPlace.cascadingStyleSheet &&
-    Object.keys(configuration.inPlace.cascadingStyleSheet).length ||
-    configuration.inPlace.javaScript &&
-    Object.keys(configuration.inPlace.javaScript).length
-)
-    pluginInstances.push(new InPlaceAssetsIntoHTML({
-        cascadingStyleSheet: configuration.inPlace.cascadingStyleSheet,
-        javaScript: configuration.inPlace.javaScript,
-        htmlPlugin: plugins.HTML
-    }))
+pluginInstances.push(...createInPlaceAssetsPlugins(
+    configuration, plugins, htmlAvailable
+))
 ///// endregion
 ///// region mark empty JavaScript modules as dummy
 if (!(
@@ -352,22 +165,7 @@ if (!(
     )
 ///// endregion
 ///// region extract cascading style sheets
-const cssOutputPath: string | ((_asset: unknown) => string) =
-    configuration.files.compose.cascadingStyleSheet
-if (cssOutputPath && plugins.MiniCSSExtract) {
-    pluginInstances.push(new plugins.MiniCSSExtract({
-        filename: typeof cssOutputPath === 'string' ?
-            relative(configuration.path.target.base, cssOutputPath) :
-            cssOutputPath
-    }))
-    /*
-        NOTE: Chunks consisting of extracted style sheets only would result in
-        nearly empty and useless java script files.
-    */
-    pluginInstances.push(
-        new RemoveStyleOnlyScripts({loader: plugins.MiniCSSExtract.loader})
-    )
-}
+pluginInstances.push(...createStyleExtractionPlugins(configuration, plugins))
 ///// endregion
 ///// region performs implicit external logic
 if (configuration.injection.external.modules === '__implicit__')
@@ -376,32 +174,14 @@ if (configuration.injection.external.modules === '__implicit__')
 ///// endregion
 //// endregion
 //// region apply final HTML modifications/fixes
-if (htmlAvailable && plugins.HTML)
-    pluginInstances.push(new HTMLTransformation({
-        hashAlgorithm: configuration.hashAlgorithm,
-        htmlPlugin: plugins.HTML,
-        files: configuration.files.html
-    }))
+pluginInstances.push(...createHTMLTransformationPlugins(
+    configuration, plugins, htmlAvailable
+))
 //// endregion
 //// region context replacements
-for (const contextReplacement of module.replacements.context)
-    pluginInstances.push(new ContextReplacementPlugin(...(
-        contextReplacement.map((value: string): RegExp | string => {
-            const evaluated: EvaluationResult<RegExp | string> =
-                evaluate<RegExp | string>(
-                    value, {scope: {configuration, metaImport: import.meta}}
-                )
-
-            if (evaluated.error)
-                throw new Error(
-                    'Error occurred during processing given context ' +
-                    `replacement: ${evaluated.error}`
-                )
-
-            return (evaluated as PositiveEvaluationResult<RegExp | string>)
-                .result
-        }) as [RegExp, string]
-    )))
+pluginInstances.push(
+    ...createContextReplacementPlugins(configuration, import.meta)
+)
 //// endregion
 //// region consolidate duplicated module requests
 if (module.enforceDeduplication)
