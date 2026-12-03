@@ -250,3 +250,4 @@ export const createLoaderHelper = (
         scope
     }
 }
+export type LoaderHelper = ReturnType<typeof createLoaderHelper>

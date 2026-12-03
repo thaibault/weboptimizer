@@ -18,25 +18,20 @@
 import type {
     Mapping, PlainObject, RecursivePartial, Unpacked
 } from 'clientnode'
-import type {Transformer as PostcssTransformer} from 'postcss'
-import type PostcssNode from 'postcss/lib/node'
 import type {Chunk, RuleSetRule, WebpackPluginInstance} from 'webpack'
 
-import type {LoaderConfiguration as EJSLoaderConfiguration} from './ejsLoader'
 import type {EntryBarrelResult} from './webpackConfiguratorParts/entryBarrel'
+import type {LoaderHelper} from './webpackConfiguratorParts/loaderHelper'
 import type {
     GenericLoader,
-    HTMLConfiguration,
     Loader,
     ResolvedConfiguration,
     RuleSet,
-    RuleSetItem,
     WebpackConfiguration,
     WebpackPlugins
 } from './type'
 
 import {
-    escapeRegularExpressions,
     extend,
     importFilesystemAPI,
     isPlainObject,
@@ -45,13 +40,13 @@ import {
     optionalImport,
     represent
 } from 'clientnode'
-import {extname, join, relative, resolve} from 'path'
+import {join, relative, resolve} from 'path'
 import util from 'util'
 import webpack from 'webpack'
 const {HotModuleReplacementPlugin} = webpack
 
 import getConfiguration from './configurator'
-import {normalizePaths, stripLoader} from './helper'
+import {normalizePaths} from './helper'
 import {
     createModuleConsolidationPlugin
 } from './webpackConfiguratorParts/deduplication'
@@ -66,20 +61,19 @@ import {
 } from './webpackConfiguratorParts/externals'
 import {determineLibraryName} from './webpackConfiguratorParts/libraryName'
 import {
+    createDataLoader, createFontLoaders, createImageLoader
+} from './webpackConfiguratorParts/assetLoaders'
+import {
     applyCoverageInstrumentation, createLoaderHelper
 } from './webpackConfiguratorParts/loaderHelper'
-import {log} from './webpackConfiguratorParts/log'
 import {
-    deferTransformer,
-    loadPlugins,
-    normalizeCSSnanoOptions,
-    postcssCSSnano,
-    postcssFontpath,
-    postcssImport,
-    postcssSprites,
-    postcssURL,
-    updateRule
-} from './webpackConfiguratorParts/optionalImports'
+    createHTMLLoaders, createScriptLoader, createTemplateLoader
+} from './webpackConfiguratorParts/loaders'
+import {
+    createStyleLoader, createStyleUse
+} from './webpackConfiguratorParts/styleLoaders'
+import {log} from './webpackConfiguratorParts/log'
+import {loadPlugins} from './webpackConfiguratorParts/optionalImports'
 import {
     createBuildEnvironmentPlugins,
     createContextReplacementPlugins,
@@ -190,637 +184,22 @@ applyCoverageInstrumentation(configuration)
 
 const loader: Loader = {} as unknown as Loader
 
-const {
-    createEvaluateMapper,
-    evaluateAdditionalLoaderConfiguration,
-    evaluateOrThrowError,
-    getIncludingPaths,
-    isFilePathInDependencies,
-    postCSSResolver
-} = createLoaderHelper(configuration, loader)
+const loaderHelper: LoaderHelper = createLoaderHelper(configuration, loader)
+const {evaluateAdditionalLoaderConfiguration} = loaderHelper
 
-const cssUse: RuleSet = (await Promise.all(
-    module.preprocessor.cascadingStyleSheet.additional.pre
-        .map(createEvaluateMapper('css'))
-))
-    .concat(
-        {loader: module.style.loader, options: module.style.options || {}},
-        {
-            loader: module.cascadingStyleSheet.loader,
-            options: module.cascadingStyleSheet.options || {}
-        },
-        module.preprocessor.cascadingStyleSheet.loader ?
-            {
-                loader: module.preprocessor.cascadingStyleSheet.loader,
-                options: extend(
-                    true,
-                    await optionalImport('postcss') ?
-                        {postcssOptions: {
-                            /*
-                                NOTE: Some plugins like "postcss-import" are
-                                not yet ported to postcss 8. Let the final
-                                consumer decide which distribution suites most.
-                            */
-                            plugins: ([] as Array<PostcssTransformer>).concat(
-                                postcssImport ?
-                                    postcssImport(
-                                        {
-                                            root: configuration.path.context,
-                                            resolve: postCSSResolver
-                                        }
-                                    ) as unknown as PostcssTransformer :
-                                    [],
-                                (await Promise.all(
-                                    module.preprocessor
-                                        .cascadingStyleSheet.additional.plugins
-                                        .pre
-                                        .map(createEvaluateMapper<
-                                            Promise<PostcssTransformer>
-                                        >('css.postcss', true))
-                                )),
-                                /*
-                                    NOTE: Checking path doesn't work if fonts
-                                    are referenced in libraries provided in
-                                    another location than the project itself
-                                    like the "node_modules" folder.
-                                */
-                                postcssFontpath ?
-                                    postcssFontpath({
-                                        checkPath: false,
-                                        formats: [
-                                            {ext: 'woff2', type: 'woff2'},
-                                            {ext: 'woff', type: 'woff'}
-                                        ]
-                                    }) :
-                                    [],
-                                postcssURL ?
-                                    postcssURL({url: 'rebase'}) as
-                                        unknown as
-                                        PostcssTransformer :
-                                    [],
-                                postcssSprites ?
-                                    deferTransformer(postcssSprites({
-                                        filterBy: (): Promise<void> =>
-                                            configuration.files.compose.image ?
-                                                Promise.resolve() :
-                                                Promise.reject(new Error()),
-                                        hooks: {
-                                            onSaveSpritesheet: (
-                                                image: Mapping<unknown>
-                                            ): string =>
-                                                join(
-                                                    image.spritePath as string,
-                                                    /*
-                                                        NOTE: Both paths may
-                                                        be functions
-                                                        (resolved per asset)
-                                                        so fall back to a
-                                                        static name.
-                                                    */
-                                                    typeof configuration
-                                                        .files.compose
-                                                        .image ===
-                                                        'string' &&
-                                                    typeof configuration
-                                                        .path.target.asset
-                                                        .image === 'string' ?
-                                                        relative(
-                                                            configuration.path
-                                                                .target.asset
-                                                                .image,
-                                                            configuration
-                                                                .files.compose
-                                                                .image
-                                                        ) :
-                                                        'sprite.png'
-                                                ),
-                                            /*
-                                                Reset this token due to a
-                                                sprite bug with
-                                                "background-image" declaration
-                                                which do not refer to an image
-                                                (e.g. linear gradient instead).
-                                            */
-                                            onUpdateRule: (
-                                                rule: PostcssNode,
-                                                token: PostcssNode & {
-                                                    text: string
-                                                    value: string
-                                                },
-                                                image: Mapping<unknown>
-                                            ) => {
-                                                if (updateRule)
-                                                    if (token.value.includes(
-                                                        token.text
-                                                    ))
-                                                        updateRule(
-                                                            rule, token, image
-                                                        )
-                                                    else
-                                                        token.cloneAfter({
-                                                            type: 'decl',
-                                                            prop:
-                                                                'background-' +
-                                                                'image',
-                                                            value: token.value
-                                                        })
-                                            }
-                                        },
-                                        stylesheetPath:
-                                            configuration.path.source.asset
-                                                .cascadingStyleSheet,
-                                        spritePath:
-                                            configuration.path.source.asset
-                                                .image,
-                                        ...configuration.imageSprite
-                                    })) :
-                                    [],
-                                (await Promise.all(
-                                    module.preprocessor
-                                        .cascadingStyleSheet.additional.plugins
-                                        .post.map(createEvaluateMapper<
-                                            Promise<PostcssTransformer>
-                                        >('css.postcss'))
-                                )),
-                                (module.optimizer.cssnano && postcssCSSnano) ?
-                                    postcssCSSnano(
-                                        await normalizeCSSnanoOptions(
-                                            module.optimizer.cssnano
-                                        ) as Parameters<
-                                            typeof postcssCSSnano
-                                        >[0]
-                                    ) as unknown as PostcssTransformer :
-                                    []
-                            )
-                        }} :
-                        {},
-                    module.preprocessor.cascadingStyleSheet.options || {}
-                )} :
-            [],
-        (await Promise.all(
-            module.preprocessor.cascadingStyleSheet.additional.post
-                .map(createEvaluateMapper('css'))
-        ))
-    ) as RuleSet
-/*
-    An even number of ejs compile steps results in plain html (instead of a
-    template function) which we have to parse and extract afterward.
-*/
-const ejsResultsInHTML = !((
-    isPlainObject(module.preprocessor.html.options) ?
-        module.preprocessor.html.options as EJSLoaderConfiguration :
-        {compileSteps: 2}
-).compileSteps % 2)
+const cssUse: RuleSet = await createStyleUse(configuration, loaderHelper)
 
 const genericLoader: GenericLoader = {
     // Convert to compatible native web types.
-    // region generic template
-    ejs: {
-        exclude: (filePath: string): boolean =>
-            normalizePaths(
-                configuration.files.html
-                    .concat(configuration.files.defaultHTML)
-                    .map((htmlConfiguration: HTMLConfiguration): string =>
-                        htmlConfiguration.template.filePath
-                    )
-            ).includes(filePath) ||
-            (module.preprocessor.ejs.exclude === null) ?
-                false :
-                evaluateOrThrowError<boolean>(
-                    module.preprocessor.ejs.exclude, {filePath}
-                ),
-        include: getIncludingPaths(configuration.path.source.asset.template),
-        test: /^(?!.+\.html\.ejs$).+\.ejs$/i,
-        use: (await Promise.all(
-            module.preprocessor.ejs.additional.pre
-                .map(createEvaluateMapper('ejs'))
-        ))
-            .concat(
-                {
-                    loader: module.preprocessor.ejs.loader,
-                    options: extend(
-                        true,
-                        module.preprocessor.ejs.options || {},
-                        {compress: {html: false}}
-                    )
-                },
-                (await Promise.all(
-                    module.preprocessor.ejs.additional.post.map(
-                        createEvaluateMapper('ejs')
-                    )
-                ))
-            ) as RuleSet
-    },
-    // endregion
-    // region script
-    script: {
-        exclude: (filePath: string): boolean =>
-            evaluateOrThrowError<boolean>(
-                module.preprocessor.javaScript.exclude,
-                {filePath, type: 'script'}
-            ),
-        include: (filePath: string): boolean => {
-            const result: unknown = evaluateOrThrowError(
-                module.preprocessor.javaScript.include,
-                {filePath, type: 'script'}
-            )
-            if ([null, undefined].includes(result as null)) {
-                for (const includePath of getIncludingPaths(
-                    configuration.path.source.asset.javaScript
-                ))
-                    if (filePath.startsWith(includePath))
-                        return true
-
-                return false
-            }
-
-            return Boolean(result)
-        },
-        test: new RegExp(
-            module.preprocessor.javaScript.regularExpression, 'i'
-        ),
-        use: (await Promise.all(
-            module.preprocessor.javaScript.additional.pre
-                .map(createEvaluateMapper('script'))
-        ))
-            .concat(
-                {
-                    loader: module.preprocessor.javaScript.loader,
-                    options: module.preprocessor.javaScript.options || {}
-                },
-                (await Promise.all(
-                    module.preprocessor.javaScript.additional.post
-                        .map(createEvaluateMapper('script'))
-                ))
-            ) as RuleSet
-    },
-    // endregion
-    // region HTML template
-    html: {
-        // NOTE: This is only for the main entry template.
-        main: {
-            test: new RegExp(
-                '^' +
-                escapeRegularExpressions(
-                    configuration.files.defaultHTML.template.filePath
-                ) +
-                '(?:\\?.*)?$'
-            ),
-            use: configuration.files.defaultHTML.template.use
-        },
-        ejs: {
-            exclude:
-                (filePath: string): boolean => normalizePaths(
-                    configuration.files.html
-                        .concat(configuration.files.defaultHTML)
-                        .map((htmlConfiguration: HTMLConfiguration): string =>
-                            htmlConfiguration.template.filePath
-                        )
-                ).includes(filePath) ||
-                ((module.preprocessor.html.exclude === null) ?
-                    false :
-                    evaluateOrThrowError<boolean>(
-                        module.preprocessor.html.exclude,
-                        {filePath, type: 'html.ejs'}
-                    )
-                ),
-            include: configuration.path.source.asset.template,
-            test: /\.html\.ejs(?:\?.*)?$/i,
-            // Exports the resulting html as string.
-            ...(ejsResultsInHTML ? {type: 'asset/source'} : {}),
-            use: (await Promise.all(
-                module.preprocessor.html.additional.pre
-                    .map(createEvaluateMapper<Promise<RuleSetItem>>(
-                        'html.ejs'
-                    ))
-            ))
-                .concat(
-                    /*
-                        We might need to evaluate ejs before we are able to
-                        parse html beforehand. If not we parse it as html
-                        directly.
-                    */
-                    ejsResultsInHTML ?
-                        [
-                            {loader: 'extract-loader'},
-                            {
-                                loader: module.html.loader,
-                                options: module.html.options || {}
-                            }
-                        ] :
-                        [],
-                    {
-                        loader: module.preprocessor.html.loader,
-                        options: module.preprocessor.html.options || {}
-                    },
-                    (await Promise.all(
-                        module.preprocessor.html.additional.post
-                            .map(createEvaluateMapper<Promise<RuleSetItem>>(
-                                'html.ejs'
-                            ))
-                    ))
-                )
-        },
-        html: {
-            exclude: (filePath: string): boolean =>
-                normalizePaths(
-                    configuration.files.html
-                        .concat(configuration.files.defaultHTML)
-                        .map((htmlConfiguration: HTMLConfiguration): string =>
-                            htmlConfiguration.template.filePath
-                        )
-                ).includes(filePath) ||
-                (
-                    (module.html.exclude === null) ?
-                        true :
-                        evaluateOrThrowError<boolean>(module.html.exclude,
-                            {filePath, type: 'html'}
-                        )
-                ),
-            generator: {
-                filename: join(
-                    relative(
-                        configuration.path.target.base,
-                        configuration.path.target.asset.template
-                    ),
-                    `[name][ext]?${configuration.hashAlgorithm}=[contenthash]`
-                )
-            },
-            include: configuration.path.source.asset.template,
-            test: /\.html(?:\?.*)?$/i,
-            // Emits the extracted html file and exports its url.
-            type: 'asset/resource',
-            use: (await Promise.all(
-                module.html.additional.pre
-                    .map(createEvaluateMapper('html'))
-            ))
-                .concat(
-                    {
-                        loader: 'extract-loader',
-                        options: {
-                            outputDirectory: relative(
-                                configuration.path.target.base,
-                                configuration.path.target.asset.template
-                            )
-                        }
-                    },
-                    {
-                        loader: module.html.loader,
-                        options: module.html.options || {}
-                    },
-                    (await Promise.all(
-                        module.html.additional.post.map(
-                            createEvaluateMapper('html')
-                        )
-                    ))
-                ) as RuleSet
-        }
-    },
-    // endregion
+    ejs: await createTemplateLoader(configuration, loaderHelper),
+    script: await createScriptLoader(configuration, loaderHelper),
+    html: await createHTMLLoaders(configuration, loaderHelper),
     // Load dependencies.
-    // region style
-    style: {
-        exclude: (filePath: string): boolean =>
-            (module.cascadingStyleSheet.exclude === null) ?
-                isFilePathInDependencies(filePath) :
-                evaluateOrThrowError<boolean>(
-                    module.cascadingStyleSheet.exclude,
-                    {filePath, type: 'style'}
-                ),
-        include: (filePath: string): boolean => {
-            const result: unknown = evaluateOrThrowError(
-                module.cascadingStyleSheet.include, {filePath, type: 'style'}
-            )
-            if ([null, undefined].includes(result as null)) {
-                for (const includePath of getIncludingPaths(
-                    configuration.path.source.asset.cascadingStyleSheet
-                ))
-                    if (filePath.startsWith(includePath))
-                        return true
-
-                return false
-            }
-
-            return Boolean(result)
-        },
-        test: /\.s?css(?:\?.*)?$/i,
-        use: cssUse
-    },
-    // endregion
+    style: createStyleLoader(configuration, loaderHelper, cssUse),
     // Optimize loaded assets.
-    // region font
-    font: {
-        eot: {
-            exclude: (filePath: string): boolean =>
-                (module.optimizer.font.eot.exclude === null) ?
-                    false :
-                    evaluateOrThrowError<boolean>(
-                        module.optimizer.font.eot.exclude,
-                        {filePath, type: 'font.eot'}
-                    ),
-            generator: {
-                filename:
-                    join(
-                        relative(
-                            configuration.path.target.base,
-                            configuration.path.target.asset.font
-                        ),
-                        '[name][ext]'
-                    ) +
-                    `?${configuration.hashAlgorithm}=[contenthash]`
-            },
-            test: /\.eot(?:\?.*)?$/i,
-            type: 'asset/resource',
-            parser: {
-                dataUrlCondition: {
-                    maxSize:
-                        configuration.inPlace.otherMaximumFileSizeLimitInByte
-                }
-            },
-            use: (await Promise.all(
-                module.optimizer.font.eot.loader.map(
-                    createEvaluateMapper<Promise<RuleSetItem>>('font.eot')
-                )
-            ))
-        },
-        svg: {
-            exclude: (filePath: string): boolean =>
-                (module.optimizer.font.svg.exclude === null) ?
-                    false :
-                    evaluateOrThrowError<boolean>(
-                        module.optimizer.font.svg.exclude,
-                        {filePath, type: 'svg'}
-                    ),
-            include: configuration.path.source.asset.font,
-            generator: {
-                filename:
-                    join(
-                        relative(
-                            configuration.path.target.base,
-                            configuration.path.target.asset.font
-                        ),
-                        '[name][ext]'
-                    ) +
-                    `?${configuration.hashAlgorithm}=[contenthash]`
-            },
-            mimetype: 'image/svg+xml',
-            parser: {
-                dataUrlCondition: {
-                    maxSize:
-                        configuration.inPlace.otherMaximumFileSizeLimitInByte
-                }
-            },
-            test: /\.svg(?:\?.*)?$/i,
-            type: 'asset/resource',
-            use: (await Promise.all(
-                module.optimizer.font.svg.loader.map(
-                    createEvaluateMapper<Promise<RuleSetItem>>('font.svg')
-                )
-            ))
-        },
-        ttf: {
-            exclude: (filePath: string): boolean =>
-                (module.optimizer.font.ttf.exclude === null) ?
-                    false :
-                    evaluateOrThrowError<boolean>(
-                        module.optimizer.font.ttf.exclude,
-                        {filePath, type: 'ttf'}
-                    ),
-            generator: {
-                filename:
-                    join(
-                        relative(
-                            configuration.path.target.base,
-                            configuration.path.target.asset.font
-                        ),
-                        '[name][ext]'
-                    ) +
-                    `?${configuration.hashAlgorithm}=[contenthash]`
-            },
-            test: /\.ttf(?:\?.*)?$/i,
-            type: 'asset/resource',
-            mimetype: 'application/octet-stream',
-            parser: {
-                dataUrlCondition: {
-                    maxSize:
-                        configuration.inPlace.otherMaximumFileSizeLimitInByte
-                }
-            },
-            use: (await Promise.all(
-                module.optimizer.font.ttf.loader.map(
-                    createEvaluateMapper<Promise<RuleSetItem>>('font.ttf')
-                )
-            ))
-        },
-        woff: {
-            exclude: (filePath: string): boolean =>
-                (module.optimizer.font.woff.exclude === null) ?
-                    false :
-                    evaluateOrThrowError<boolean>(
-                        module.optimizer.font.woff.exclude,
-                        {filePath, type: 'woff'}
-                    ),
-            generator: {
-                filename:
-                    join(
-                        relative(
-                            configuration.path.target.base,
-                            configuration.path.target.asset.font
-                        ),
-                        '[name][ext]'
-                    ) +
-                    `?${configuration.hashAlgorithm}=[contenthash]`
-            },
-            test: /\.woff2?(?:\?.*)?$/i,
-            type: 'asset/resource',
-            parser: {
-                dataUrlCondition: {
-                    maxSize:
-                        configuration.inPlace.otherMaximumFileSizeLimitInByte
-                }
-            },
-            use: (await Promise.all(
-                module.optimizer.font.woff.loader.map(
-                    createEvaluateMapper<Promise<RuleSetItem>>('font.woff')
-                )
-            ))
-        }
-    },
-    // endregion
-    // region image
-    image: {
-        exclude: (filePath: string): boolean =>
-            (module.optimizer.image.exclude === null) ?
-                isFilePathInDependencies(filePath) :
-                evaluateOrThrowError<boolean>(
-                    module.optimizer.image.exclude, {filePath, type: 'image'}
-                ),
-        generator: {
-            filename:
-                typeof configuration.path.target.asset.image === 'string' ?
-                    join(
-                        relative(
-                            configuration.path.target.base,
-                            configuration.path.target.asset.image
-                        ),
-                        '[name][ext]'
-                    ) +
-                    `?${configuration.hashAlgorithm}=[contenthash]` :
-                    configuration.path.target.asset.image
-        },
-        include: configuration.path.source.asset.image,
-        test: /\.(?:gif|ico|jpg|png|svg)(?:\?.*)?$/i,
-        type: 'asset/resource',
-        parser: {
-            dataUrlCondition: {
-                maxSize: configuration.inPlace.otherMaximumFileSizeLimitInByte
-            }
-        },
-        use: (await Promise.all(module.optimizer.image.loader.map(
-            createEvaluateMapper<Promise<RuleSetItem>>('image')
-        )))
-    },
-    // endregion
-    // region data
-    data: {
-        exclude: (filePath: string): boolean => {
-            if (typeof filePath !== 'string')
-                return false
-
-            return configuration.extensions.file.internal.includes(
-                extname(stripLoader(filePath))
-            ) ||
-            (
-                (module.optimizer.data.exclude === null) ?
-                    isFilePathInDependencies(filePath) :
-                    evaluateOrThrowError<boolean>(
-                        module.optimizer.data.exclude, {filePath, type: 'data'}
-                    )
-            )
-        },
-        generator: {
-            filename:
-                join(
-                    relative(
-                        configuration.path.target.base,
-                        configuration.path.target.asset.data
-                    ),
-                    '[name][ext]'
-                ) +
-                `?${configuration.hashAlgorithm}=[contenthash]`
-        },
-        test: /.+/,
-        type: 'asset/resource',
-        parser: {
-            dataUrlCondition: {
-                maxSize: configuration.inPlace.otherMaximumFileSizeLimitInByte
-            }
-        },
-        use: (await Promise.all(module.optimizer.data.loader.map(
-            createEvaluateMapper<Promise<RuleSetItem>>('data')
-        )))
-    }
-    // endregion
+    font: await createFontLoaders(configuration, loaderHelper),
+    image: await createImageLoader(configuration, loaderHelper),
+    data: await createDataLoader(configuration, loaderHelper)
 }
 
 extend(loader, genericLoader)
