@@ -65,14 +65,12 @@ import type {
 } from './type'
 
 import {
-    convertToValidVariableName,
     evaluate,
     evaluateOrThrowError as evaluateOrThrowErrorBase,
     escapeRegularExpressions,
     extend,
     importFilesystemAPI,
     isFileSync,
-    isObject,
     isPlainObject,
     Logger,
     mask,
@@ -97,8 +95,6 @@ const {
 import getConfiguration from './configurator'
 import {
     determineAssetType,
-    determineExternalRequest,
-    determineModuleFilePath,
     determineStyleExport,
     getClosestPackageDescriptor,
     isFilePathInLocation,
@@ -114,6 +110,9 @@ import {
     createBarrelSideEffectsRules,
     isJestTestRun
 } from './webpackConfiguratorParts/entryBarrel'
+import {
+    createImplicitExternalsHandler
+} from './webpackConfiguratorParts/externals'
 import {determineLibraryName} from './webpackConfiguratorParts/libraryName'
 import {log} from './webpackConfiguratorParts/log'
 
@@ -463,213 +462,8 @@ if (cssOutputPath && plugins.MiniCSSExtract) {
 ///// endregion
 ///// region performs implicit external logic
 if (configuration.injection.external.modules === '__implicit__')
-    /*
-        We only want to process modules from local context in library mode,
-        since a concrete project using this library should combine all assets
-        (and de-duplicate them) for optimal bundling results.
-        NOTE: Only native JavaScript and json modules will be marked as
-        external dependency.
-    */
-    configuration.injection.external.modules = (
-        {context, request},
-        callback: (
-            error?: Error,
-            result?: (
-                Array<string> |
-                boolean |
-                string |
-                Mapping<string | Array<string>> |
-                {interop?: 'default' | 'esModule'}
-            ),
-            type?: string
-        ) => void
-    ): void => {
-        if (typeof request !== 'string') {
-            callback()
-            return
-        }
-
-        request = request.replace(/^!+/, '')
-        if (request.startsWith('/'))
-            request = relative(configuration.path.context, request)
-
-        for (const filePath of module.directoryNames)
-            if (request.startsWith(filePath)) {
-                request = request.substring(filePath.length)
-                if (request.startsWith('/'))
-                    request = request.substring(1)
-
-                break
-            }
-        // region pattern based aliasing
-        const filePath: null | string = determineModuleFilePath(
-            request,
-            {},
-            {},
-            {file: configuration.extensions.file.external},
-            configuration.path.context,
-            context,
-            configuration.path.ignore,
-            module.directoryNames,
-            configuration.package.main.fileNames,
-            configuration.package.main.propertyNames,
-            configuration.package.aliasPropertyNames,
-            configuration.encoding
-        )
-
-        if (filePath)
-            for (const [pattern, targetConfiguration] of Object.entries(
-                configuration.injection.external.aliases
-            ))
-                if (targetConfiguration && pattern.startsWith('^')) {
-                    const regularExpression = new RegExp(pattern)
-                    if (regularExpression.test(filePath)) {
-                        let match = false
-
-                        const firstKey = Object.keys(targetConfiguration)[0]
-                        let target: string =
-                            (targetConfiguration as Mapping)[firstKey]
-
-                        if (typeof target !== 'string')
-                            break
-
-                        const replacementRegularExpression =
-                            new RegExp(firstKey)
-
-                        if (target.startsWith('?')) {
-                            target = target.substring(1)
-
-                            const aliasedRequest: string = request.replace(
-                                replacementRegularExpression, target)
-
-                            if (aliasedRequest !== request)
-                                match = Boolean(determineModuleFilePath(
-                                    aliasedRequest,
-                                    {},
-                                    {},
-                                    {
-                                        file: configuration.extensions.file
-                                            .external
-                                    },
-                                    configuration.path.context,
-                                    context,
-                                    configuration.path.ignore,
-                                    module.directoryNames,
-                                    configuration.package.main.fileNames,
-                                    configuration.package.main.propertyNames,
-                                    configuration.package.aliasPropertyNames,
-                                    configuration.encoding
-                                ))
-                        } else
-                            match = true
-
-                        if (match) {
-                            request = request.replace(
-                                replacementRegularExpression, target
-                            )
-
-                            break
-                        }
-                    }
-                }
-        // endregion
-        const resolvedRequest: null | string = determineExternalRequest(
-            request,
-            configuration.path.context,
-            context,
-            configuration.injection.entry.normalized,
-            module.directoryNames,
-            module.aliases,
-            module.replacements.normal,
-            configuration.extensions,
-            configuration.path.source.asset.base,
-            configuration.path.ignore,
-            module.directoryNames,
-            configuration.package.main.fileNames,
-            configuration.package.main.propertyNames,
-            configuration.package.aliasPropertyNames,
-            configuration.injection.external.implicit.pattern.include,
-            configuration.injection.external.implicit.pattern.exclude,
-            configuration.inPlace.externalLibrary.normal,
-            configuration.inPlace.externalLibrary.special,
-            configuration.encoding
-        )
-
-        if (resolvedRequest) {
-            const keys: Array<string> = ['amd', 'commonjs', 'commonjs2', 'root']
-            let result: (Mapping & {root?: Array<string>}) | string =
-                resolvedRequest
-            if (Object.prototype.hasOwnProperty.call(
-                configuration.injection.external.aliases, request
-            )) {
-                // region normal alias replacement
-                result = {default: request}
-                if (
-                    typeof configuration.injection.external.aliases[
-                        request
-                    ] === 'string'
-                )
-                    for (const key of keys)
-                        result[key] = configuration.injection.external.aliases[
-                            request
-                        ] as unknown as string
-                else if (
-                    typeof configuration.injection.external.aliases[
-                        request
-                    ] === 'function'
-                )
-                    for (const key of keys)
-                        result[key] = (
-                            configuration.injection.external.aliases[
-                                request
-                            ] as (_request: string, _key: string) => string
-                        )(request, key)
-                else if (isObject(configuration.injection.external.aliases[
-                    request
-                ]))
-                    extend(
-                        result as Mapping,
-                        configuration.injection.external.aliases[request] as
-                            Mapping
-                    )
-
-                if (Object.prototype.hasOwnProperty.call(result, 'default'))
-                    for (const key of keys)
-                        if (!Object.prototype.hasOwnProperty.call(result, key))
-                            result[key] = result.default
-                // endregion
-            }
-
-            if (
-                typeof result !== 'string' &&
-                Object.prototype.hasOwnProperty.call(result, 'root') &&
-                Array.isArray(result.root)
-            )
-                result.root = ([] as Array<string>)
-                    .concat(result.root)
-                    .map((name: string): string =>
-                        convertToValidVariableName(name)
-                    )
-            const {external: exportFormat} = configuration.exportFormat
-
-            let reference =
-                exportFormat === 'umd' || typeof result === 'string' ?
-                    result :
-                    result[exportFormat]
-
-            if (
-                typeof reference === 'string' &&
-                ['window', 'var'].includes(exportFormat)
-            )
-                reference = convertToValidVariableName(reference)
-
-            callback(undefined, reference, exportFormat)
-
-            return
-        }
-
-        callback()
-    }
+    configuration.injection.external.modules =
+        createImplicitExternalsHandler(configuration)
 ///// endregion
 //// endregion
 //// region apply final HTML modifications/fixes
