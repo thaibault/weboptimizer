@@ -43,9 +43,7 @@
     "./type": "./dist/type.js",
     "./type.js": "./dist/type.js"
   },
-  "bin": {
-    "weboptimizer": "dist/index.js"
-  },
+  "bin": "dist/index.js",
   "files": [
     "dist/*.d.ts",
     "dist/*.js",
@@ -98,7 +96,7 @@
     "exports-loader": "^5.0.0",
     "glob-all": "^3.3.1",
     "html-loader": "^5.1.0",
-    "html-minifier": "^5.5.0",
+    "html-minifier": "^5.5.1",
     "html-webpack-plugin": "^5.6.8",
     "imports-loader": "^5.0.0",
     "jest-environment-jsdom": "^30.5.2",

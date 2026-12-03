@@ -10775,9 +10775,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"html-minifier@npm:^5.5.0":
-  version: 5.5.0
-  resolution: "html-minifier@npm:5.5.0"
+"html-minifier@npm:^5.5.1":
+  version: 5.5.1
+  resolution: "html-minifier@npm:5.5.1"
   dependencies:
     acorn: "npm:^8.19.0"
     commander: "npm:^15.1.0"
@@ -10793,7 +10793,7 @@ __metadata:
   bin:
     hm: cli.js
     html-minifier: cli.js
-  checksum: 10c0/0b8fa0ee2b78f8f8a1d8b2374a7052013b470fd8037df11fa92cbd9b953fccc624476e6057770fbd30c0f4890dfc558c5b17e68463fb03f7d34351dbbaa38bae
+  checksum: 10c0/a6b6f44b06c92afb320629783029d1ca06dbdf72044345d64a0fe63364db5ea006667f3022469d5519442c39eb5e5bdb9f6f05596b39d23bb2ba54bc532e9430
   languageName: node
   linkType: hard
 
@@ -17934,7 +17934,7 @@ __metadata:
     glob-all: "npm:^3.3.1"
     globals: "npm:^17.15.0"
     html-loader: "npm:^5.1.0"
-    html-minifier: "npm:^5.5.0"
+    html-minifier: "npm:^5.5.1"
     html-webpack-plugin: "npm:^5.6.8"
     imports-loader: "npm:^5.0.0"
     jest: "npm:^30.5.2"
