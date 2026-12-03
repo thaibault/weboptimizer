@@ -39,6 +39,9 @@ import type {
 
 import type {LoaderConfiguration as EJSLoaderConfiguration} from './ejsLoader'
 import type {
+    EntryBarrelResult
+} from './webpackConfiguratorParts/entryBarrel'
+import type {
     AdditionalLoaderConfiguration,
     AssetPathConfiguration,
     GenericLoader,
@@ -77,7 +80,6 @@ import {
     represent,
     UTILITY_SCOPE
 } from 'clientnode'
-import {rm, writeFile} from 'fs/promises'
 import {extname, join, relative, resolve} from 'path'
 import util from 'util'
 import webpack from 'webpack'
@@ -106,7 +108,14 @@ import {
 import InPlaceAssetsIntoHTML from './plugins/InPlaceAssetsIntoHTML'
 import HTMLTransformation from './plugins/HTMLTransformation'
 import RemoveStyleOnlyScripts from './plugins/RemoveStyleOnlyScripts'
+import {
+    collapseMultiModuleEntries,
+    createBarrelModuleRemovalPlugin,
+    createBarrelSideEffectsRules,
+    isJestTestRun
+} from './webpackConfiguratorParts/entryBarrel'
 import {determineLibraryName} from './webpackConfiguratorParts/libraryName'
+import {log} from './webpackConfiguratorParts/log'
 
 // Wait until optional filesystem modules have been loaded.
 await importFilesystemAPI()
@@ -189,7 +198,7 @@ const normalizeCSSnanoOptions = async (
     return {...options, preset}
 }
 /// endregion
-export const log = new Logger({name: 'weboptimizer.webpack-configurator'})
+export {log}
 Logger.configureAllInstances({
     level: ['debug', 'development'].includes(process.env.NODE_ENV ?? '') ?
         'debug' :
@@ -1767,111 +1776,14 @@ if (configuration.path.configuration.json)
     }
 
 // region collapse multi-module ("multi-main") entry chunks into a barrel
-/*
-    NOTE: Webpack awaits a single (async) entry module before completing the
-    startup evaluation but does NOT await async modules that are referenced as
-    part of an array ("multi-main") entry chunk. As a consequence any
-    top-level "await" (async module) reachable from such an entry - and every
-    side effect depending on it, like jest's synchronous "describe" / "test"
-    registration - would run only after the synchronous startup phase already
-    finished (leading for example to "Cannot nest a describe inside a test").
-
-    To keep evaluation deterministic we collapse every chunk which bundles
-    more than one module into a single generated barrel module which webpack
-    treats (and, when async, awaits) as a whole. Re-exporting via "export *"
-    preserves the (named) exports of all bundled modules while guaranteeing
-    each one is evaluated in the given order.
-
-    NOTE: The barrel and every module it bundles are additionally forced to
-    "sideEffects: true" (see the corresponding module rule below). Otherwise a
-    consuming package declaring "sideEffects": false (e.g. a test bundle whose
-    exports are never imported) would have its bundled modules tree-shaken away
-    completely - resulting for example in a test bundle without any registered
-    test.
-
-    NOTE: This applies to every command which runs the test bundle through
-    jest (with or without coverage instrumentation) - otherwise for example
-    "test:coverage" fails with "Cannot add a test after tests have started
-    running".
-*/
-const isJestTestRun: boolean = [
-    'test', 'test:coverage', 'test:coverage:report'
-].includes(configuration.givenCommandLineArguments[2])
-const generatedBarrelModuleFilePaths: Array<string> = []
-const barrelledModuleFilePaths: Array<string> = []
-const normalizedEntryInjection: Mapping<Array<string>> = {}
-for (const [chunkName, moduleIDs] of Object.entries(
-    configuration.injection.entry.normalized
-))
-    if (
-        isJestTestRun &&
-        Array.isArray(moduleIDs) &&
-        moduleIDs.length > 1
-    ) {
-        const barrelModuleFilePath: string = resolve(
-            configuration.path.context,
-            `.__${convertToValidVariableName(chunkName)}__.barrel.mjs`
-        )
-
-        await writeFile(
-            barrelModuleFilePath,
-            moduleIDs
-                .map((moduleID: string): string => {
-                    const specifier: string = stripLoader(moduleID)
-                    const relativeOrAbsoluteSpecifier: string =
-                        specifier.startsWith('.') || specifier.startsWith('/') ?
-                            specifier :
-                            `./${specifier}`
-
-                    barrelledModuleFilePaths.push(resolve(
-                        configuration.path.context, relativeOrAbsoluteSpecifier
-                    ))
-
-                    return `export * from ${
-                        JSON.stringify(relativeOrAbsoluteSpecifier)
-                    }`
-                })
-                .join('\n') + '\n',
-            {encoding: configuration.encoding}
-        )
-
-        generatedBarrelModuleFilePaths.push(barrelModuleFilePath)
-        normalizedEntryInjection[chunkName] = [barrelModuleFilePath]
-    } else
-        normalizedEntryInjection[chunkName] = moduleIDs
-
-if (generatedBarrelModuleFilePaths.length)
-    pluginInstances.push({apply: (compiler: Compiler): void => {
-        /**
-         * Removes all generated barrel entry modules. Failures are logged
-         * only.
-         * @returns A promise resolving when all files have been processed.
-         */
-        const removeGeneratedBarrelModules = async (): Promise<void> => {
-            for (const filePath of generatedBarrelModuleFilePaths)
-                try {
-                    await rm(filePath, {force: true})
-                } catch (error) {
-                    void log.debug(
-                        'Removing generated barrel entry module ' +
-                        `"${filePath}" failed:`,
-                        represent(error)
-                    )
-                }
-        }
-
-        /*
-            NOTE: "shutdown" is an "AsyncSeriesHook" fired (and awaited) by
-            "compiler.close()" for both one-shot builds and watch-mode
-            teardown, so "tapPromise" guarantees the (async) removal finishes
-            before the process exits. "watchClose" would be a "SyncHook" which
-            cannot await a promise-based cleanup, hence it is not used here.
-        */
-        compiler.hooks.shutdown.tapPromise(
-            'WebOptimizerRemoveGeneratedBarrelModules',
-            removeGeneratedBarrelModules
-        )
-    }})
+const jestTestRun: boolean =
+    isJestTestRun(configuration.givenCommandLineArguments)
+const entryBarrel: EntryBarrelResult =
+    await collapseMultiModuleEntries(configuration, jestTestRun)
+if (entryBarrel.generatedBarrelModuleFilePaths.length)
+    pluginInstances.push(createBarrelModuleRemovalPlugin(
+        entryBarrel.generatedBarrelModuleFilePaths
+    ))
 // endregion
 
 export let webpackConfiguration: WebpackConfiguration = extend<
@@ -1908,7 +1820,7 @@ export let webpackConfiguration: WebpackConfiguration = extend<
             typescript: false
         },
         // region input
-        entry: normalizedEntryInjection,
+        entry: entryBarrel.normalizedEntryInjection,
         externals: configuration.injection.external.modules,
         resolve: {
             alias: module.aliases,
@@ -1982,22 +1894,7 @@ export let webpackConfiguration: WebpackConfiguration = extend<
                 }
             },
             rules: (
-                /*
-                    Force the generated barrel entry modules and every module
-                    they bundle to be treated as side-effectful so a consuming
-                    package declaring "sideEffects": false does not get them
-                    tree-shaken away (which would empty e.g. a test bundle).
-                */
-                (
-                    generatedBarrelModuleFilePaths.length ?
-                        [{
-                            include: generatedBarrelModuleFilePaths.concat(
-                                barrelledModuleFilePaths
-                            ),
-                            sideEffects: true
-                        }] as Array<RuleSetRule> :
-                        []
-                ).concat(
+                createBarrelSideEffectsRules(entryBarrel).concat(
                     module.additional.pre.map(
                         evaluateAdditionalLoaderConfiguration
                     )
@@ -2054,7 +1951,7 @@ export let webpackConfiguration: WebpackConfiguration = extend<
                 (
                     !configuration.injection.chunks ||
                     configuration.targetTechnology.payload === 'node' ||
-                    isJestTestRun
+                    jestTestRun
                 ) ?
                     {
                         cacheGroups: {
