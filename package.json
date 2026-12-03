@@ -52,6 +52,8 @@
     "dist/index.html.ejs",
     "dist/plugins/*.d.ts",
     "dist/plugins/*.js",
+    "dist/webpackConfiguratorParts/*.d.ts",
+    "dist/webpackConfiguratorParts/*.js",
     "jest.json",
     "tsconfig.json",
     "tsconfig.application.json",
