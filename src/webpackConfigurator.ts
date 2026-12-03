@@ -106,6 +106,7 @@ import {
 import InPlaceAssetsIntoHTML from './plugins/InPlaceAssetsIntoHTML'
 import HTMLTransformation from './plugins/HTMLTransformation'
 import RemoveStyleOnlyScripts from './plugins/RemoveStyleOnlyScripts'
+import {determineLibraryName} from './webpackConfiguratorParts/libraryName'
 
 // Wait until optional filesystem modules have been loaded.
 await importFilesystemAPI()
@@ -223,36 +224,7 @@ Logger.configureAllInstances({level: configuration.debug ? 'debug' : 'warn'})
 
 const {module} = configuration
 // region initialization
-/// region determine library name
-const exportFormatsNeedingAValidVariableName =
-    ['assign', 'global', 'this', 'var', 'window']
-const exportFormatsNeedingUnsetLibraryName = ['modern-module']
-
-let libraryName: Array<string> | string | undefined
-if (!exportFormatsNeedingUnsetLibraryName.includes(
-    configuration.exportFormat.self
-)) {
-    if (configuration.libraryName)
-        libraryName = configuration.libraryName
-    else if (Object.keys(configuration.injection.entry.normalized).length > 1)
-        libraryName = '[name]'
-    else {
-        libraryName = configuration.name
-        if (exportFormatsNeedingAValidVariableName.includes(
-            configuration.exportFormat.self
-        ))
-            libraryName = convertToValidVariableName(libraryName)
-    }
-    if (libraryName === '*')
-        libraryName = exportFormatsNeedingAValidVariableName.includes(
-            configuration.exportFormat.self
-        ) ?
-            Object.keys(
-                configuration.injection.entry.normalized
-            ).map((name: string): string => convertToValidVariableName(name)) :
-            undefined
-}
-/// endregion
+const libraryName = determineLibraryName(configuration)
 /// region plugins
 const pluginInstances: WebpackConfiguration['plugins'] = []
 //// region define modules to ignore
