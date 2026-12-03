@@ -260,6 +260,32 @@ describe('webpackConfiguratorParts/plugins', (): void => {
             createInPlaceAssetsPlugins(buildConfiguration, plugins, true)
         expect(instances).toHaveLength(1)
         expect(instances[0]).toBeInstanceOf(InPlaceAssetsIntoHTML)
+
+        // NOTE: In-placing needs a generated HTML file in any case.
+        for (const javaScriptOnlyConfiguration of [
+            {
+                ...buildConfiguration,
+                inPlace: {
+                    ...buildConfiguration.inPlace, cascadingStyleSheet: null
+                }
+            },
+            buildConfiguration
+        ]) {
+            expect(createInPlaceAssetsPlugins(
+                javaScriptOnlyConfiguration, plugins, false
+            )).toStrictEqual([])
+            expect(createInPlaceAssetsPlugins(
+                javaScriptOnlyConfiguration, {}, true
+            )).toStrictEqual([])
+            expect(createInPlaceAssetsPlugins(
+                {
+                    ...javaScriptOnlyConfiguration,
+                    givenCommandLineArguments: ['node', 'weboptimizer', 'serve']
+                },
+                plugins,
+                true
+            )).toStrictEqual([])
+        }
     })
     test('createStyleExtractionPlugins', (): void => {
         /**

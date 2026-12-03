@@ -55,11 +55,13 @@ export const createTemplateLoader = async (
                         htmlConfiguration.template.filePath
                     )
             ).includes(filePath) ||
-            (module.preprocessor.ejs.exclude === null) ?
-                false :
-                evaluateOrThrowError<boolean>(
-                    module.preprocessor.ejs.exclude, {filePath}
-                ),
+            (
+                (module.preprocessor.ejs.exclude === null) ?
+                    false :
+                    evaluateOrThrowError<boolean>(
+                        module.preprocessor.ejs.exclude, {filePath}
+                    )
+            ),
         include: getIncludingPaths(configuration.path.source.asset.template),
         test: /^(?!.+\.html\.ejs$).+\.ejs$/i,
         use: (await Promise.all(

@@ -79,6 +79,27 @@ describe('webpackConfiguratorParts/loaders', (): void => {
         expect(typeof (loader.exclude as (filePath: string) => boolean)(
             resolve(configuration.path.source.base, 'a.ejs')
         )).toBe('boolean')
+
+        // NOTE: HTML templates are handled by the HTML loaders.
+        for (const exclude of [null, 'false'])
+            expect(((await createTemplateLoader(
+                {
+                    ...configuration,
+                    module: {
+                        ...configuration.module,
+                        preprocessor: {
+                            ...configuration.module.preprocessor,
+                            ejs: {
+                                ...configuration.module.preprocessor.ejs,
+                                exclude
+                            }
+                        }
+                    }
+                },
+                helper
+            )).exclude as (filePath: string) => boolean)(
+                configuration.files.defaultHTML.template.filePath
+            )).toBe(true)
     })
     test('createScriptLoader', async (): Promise<void> => {
         const loader = await createScriptLoader(configuration, helper)

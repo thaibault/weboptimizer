@@ -343,10 +343,12 @@ export const createInPlaceAssetsPlugins = (
         htmlAvailable &&
         !['serve', 'test:browser']
             .includes(configuration.givenCommandLineArguments[2]) &&
-        configuration.inPlace.cascadingStyleSheet &&
-        Object.keys(configuration.inPlace.cascadingStyleSheet).length ||
-        configuration.inPlace.javaScript &&
-        Object.keys(configuration.inPlace.javaScript).length
+        (
+            configuration.inPlace.cascadingStyleSheet &&
+            Object.keys(configuration.inPlace.cascadingStyleSheet).length ||
+            configuration.inPlace.javaScript &&
+            Object.keys(configuration.inPlace.javaScript).length
+        )
     )
         instances.push(new InPlaceAssetsIntoHTML({
             cascadingStyleSheet: configuration.inPlace.cascadingStyleSheet,
