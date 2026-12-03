@@ -16,7 +16,6 @@
 */
 // region imports
 import type {
-    AnyFunction,
     EvaluationResult,
     Mapping,
     PlainObject,
@@ -56,7 +55,6 @@ import type {
     WebpackLoader,
     WebpackLoaderConfiguration,
     WebpackLoaderIndicator,
-    WebpackPlugin,
     WebpackPlugins
 } from './type'
 
@@ -113,88 +111,21 @@ import {
 } from './webpackConfiguratorParts/externals'
 import {determineLibraryName} from './webpackConfiguratorParts/libraryName'
 import {log} from './webpackConfiguratorParts/log'
+import {
+    deferTransformer,
+    loadPlugins,
+    normalizeCSSnanoOptions,
+    postcssCSSnano,
+    postcssFontpath,
+    postcssImport,
+    postcssSprites,
+    postcssURL,
+    updateRule
+} from './webpackConfiguratorParts/optionalImports'
 
 // Wait until optional filesystem modules have been loaded.
 await importFilesystemAPI()
 
-/// region optional imports
-const postcssCSSnano = (
-    await optionalImport<typeof import('cssnano')>('cssnano')
-)?.default
-const postcssFontpath =
-    (await optionalImport<typeof import('postcss-fontpath')>(
-        'postcss-fontpath'
-    ))?.default
-const postcssImport =
-    (await optionalImport<{default: typeof import('postcss-import')}>(
-        'postcss-import'
-    ))?.default
-const postcssSprites =
-    (await optionalImport<typeof import('postcss-sprites')>(
-        'postcss-sprites'
-    ))?.default
-
-type UpdateRule = (
-    _node: PostcssNode, _token: PostcssNode, _image: Mapping<unknown>
-) => void
-const updateRule: undefined | UpdateRule =
-    (await optionalImport<{default: {updateRule: UpdateRule}}>(
-        /*
-            NOTE: The file extension is needed since native module resolution
-            does not support extension less specifiers.
-        */
-        'postcss-sprites/lib/core.js'
-    ))?.default.updateRule
-/**
- * Converts a legacy (postcss 7) plugin into a visitor based one which runs
- * after all other plugins have finished.
- *
- * NOTE: Postcss 8 runs legacy plugins during its initial root pass which
- * happens before any visitor based plugin (like "postcss-mixins" or
- * "postcss-nested") had the chance to resolve its constructs. A legacy plugin
- * would therefore see (and modify) not yet resolved declarations like mixin
- * definitions and its modifications would get lost during their later
- * expansion.
- * @param transformer - Legacy plugin to defer.
- * @returns Wrapped visitor based plugin.
- */
-const deferTransformer = (
-    transformer: PostcssTransformer
-): PostcssTransformer =>
-    ({
-        postcssPlugin: transformer.postcssPlugin,
-        OnceExit: (
-            root: Parameters<PostcssTransformer>[0],
-            {result}: {result: Parameters<PostcssTransformer>[1]}
-        ): ReturnType<PostcssTransformer> => transformer(root, result)
-    }) as unknown as PostcssTransformer
-
-const postcssURL =
-    (await optionalImport<{default: typeof import('postcss-url')}>(
-        'postcss-url'
-    ))?.default
-/**
- * Resolves a preset name (e.g. "default", "lite" or "advanced") given as
- * "preset" option into the corresponding preset function exported by cssnano
- * since configurations given as JSON can not reference functions directly.
- * @param options - Options for cssnano to normalize.
- * @returns A promise resolving to the normalized options.
- */
-const normalizeCSSnanoOptions = async (
-    options: PlainObject
-): Promise<Mapping<unknown>> => {
-    if (typeof options.preset !== 'string')
-        return options
-
-    const preset = (await optionalImport<{default?: AnyFunction}>(
-        `cssnano/presets/${options.preset}`
-    ))?.default
-    if (!preset)
-        throw new Error(`Unknown cssnano preset "${options.preset}" given.`)
-
-    return {...options, preset}
-}
-/// endregion
 export {log}
 Logger.configureAllInstances({
     level: ['debug', 'development'].includes(process.env.NODE_ENV ?? '') ?
@@ -202,27 +133,7 @@ Logger.configureAllInstances({
         'warn'
 })
 
-const pluginNameResourceMapping: Mapping = {
-    Favicon: 'favicons-webpack-plugin',
-    HTML: 'html-webpack-plugin',
-    MiniCSSExtract: 'mini-css-extract-plugin',
-    Minimizer: 'minimizer-webpack-plugin',
-    offline: 'workbox-webpack-plugin'
-}
-
-const plugins: WebpackPlugins = {}
-
-for (const [name, alias] of Object.entries(pluginNameResourceMapping)) {
-    const plugin: null | WebpackPlugin | {default: WebpackPlugin} =
-        await optionalImport(alias)
-    if (plugin)
-        if ('default' in plugin)
-            plugins[name] = plugin.default as WebpackPlugin
-        else
-            plugins[name] = plugin
-    else
-        void log.debug(`Optional webpack plugin "${name}" not available.`)
-}
+const plugins: WebpackPlugins = await loadPlugins()
 
 // endregion
 const configuration: ResolvedConfiguration = await getConfiguration()
