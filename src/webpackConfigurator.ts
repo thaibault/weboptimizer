@@ -34,11 +34,9 @@ import type {
 import {
     extend,
     importFilesystemAPI,
-    isPlainObject,
     Logger,
     mask,
-    optionalImport,
-    represent
+    optionalImport
 } from 'clientnode'
 import {join, relative, resolve} from 'path'
 import util from 'util'
@@ -72,6 +70,9 @@ import {
 import {
     createStyleLoader, createStyleUse
 } from './webpackConfiguratorParts/styleLoaders'
+import {
+    loadCustomConfiguration
+} from './webpackConfiguratorParts/customConfiguration'
 import {log} from './webpackConfiguratorParts/log'
 import {loadPlugins} from './webpackConfiguratorParts/optionalImports'
 import {
@@ -303,28 +304,9 @@ if (!module.optimizer.minimizer) {
 }
 // endregion
 // region configuration
-let customConfiguration: PlainObject = {}
-if (configuration.path.configuration.json)
-    try {
-        import.meta.resolve(configuration.path.configuration.json)
-
-        try {
-            customConfiguration = await import(
-                configuration.path.configuration.json
-            ) as PlainObject
-        } catch (error) {
-            void log.debug(
-                'Importing provided json webpack configuration file path',
-                `under "${configuration.path.configuration.json}" failed:`,
-                represent(error)
-            )
-        }
-    } catch {
-        void log.debug(
-            'Optional configuration file',
-            `"${configuration.path.configuration.json}" not available.`
-        )
-    }
+const customConfiguration: PlainObject = await loadCustomConfiguration(
+    configuration.path.context, configuration.path.configuration.json
+) ?? {}
 
 // region collapse multi-module ("multi-main") entry chunks into a barrel
 const jestTestRun: boolean =
@@ -575,38 +557,23 @@ if (
             noParse: module.skipParseRegularExpressions
         }
 
-if (configuration.path.configuration.javaScript)
-    try {
-        import.meta.resolve(configuration.path.configuration.javaScript)
-
-        let result = await optionalImport<null | PlainObject>(
-            configuration.path.configuration.javaScript
+const javaScriptConfiguration: null | PlainObject =
+    await loadCustomConfiguration(
+        configuration.path.context,
+        configuration.path.configuration.javaScript
+    )
+if (javaScriptConfiguration)
+    if ('replaceWebOptimizer' in javaScriptConfiguration)
+        webpackConfiguration =
+            javaScriptConfiguration.replaceWebOptimizer as
+                unknown as
+                WebpackConfiguration
+    else
+        extend(
+            true,
+            webpackConfiguration,
+            javaScriptConfiguration as RecursivePartial<WebpackConfiguration>
         )
-        if (isPlainObject(result)) {
-            if ('default' in result)
-                result = result.default as PlainObject
-
-            if ('replaceWebOptimizer' in result)
-                webpackConfiguration = result.replaceWebOptimizer as
-                    unknown as
-                    WebpackConfiguration
-            else
-                extend(
-                    true,
-                    webpackConfiguration,
-                    result as RecursivePartial<WebpackConfiguration>
-                )
-        } else
-            void log.debug(
-                'Failed to load given JavaScript configuration file path',
-                `"${configuration.path.configuration.javaScript}".`
-            )
-    } catch {
-        void log.debug(
-            'Optional configuration file script',
-            `"${configuration.path.configuration.javaScript}" not available.`
-        )
-    }
 
 void log.debug(
     'Using internal configuration:',

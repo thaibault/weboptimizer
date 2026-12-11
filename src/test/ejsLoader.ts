@@ -128,6 +128,11 @@ test('ejsLoader', async (): Promise<void> => {
     await ejsLoader.call(complexContext, '<a></a>')
     expect(lastResult.startsWith(`'use strict';\nexport default `))
         .toStrictEqual(true)
+
+    // NOTE: The last step compiles the result of the previous ones.
+    await ejsLoader.call(complexContext, '<a><%- _.test %></a>')
+    expect(lastResult).toContain('<a>hans</a>')
+    expect(lastResult).not.toContain('_.test')
 })
 test('ejsLoader includes files', async (): Promise<void> => {
     const plainFilePath = resolve(TEMPLATE_PATH, 'plain.html')

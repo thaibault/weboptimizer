@@ -213,13 +213,10 @@ const main = async (
             const additionalArguments: Array<string> =
                 commandLineArguments.splice(3)
             /// region register exit handler to tidy up
-            clear = (error?: Error): void => {
+            clear = (): void => {
                 // NOTE: Close handler have to be synchronous.
                 if (isFileSync(filePath))
                     unlinkSync(filePath)
-
-                if (error)
-                    throw error
             }
             closeEventHandlers.push(clear)
             /// endregion
@@ -552,7 +549,9 @@ const main = async (
                         resolve,
                         reject,
                         null,
-                        commandLineArguments[2] === 'build' ?
+                        // NOTE: The given (not the build tool's) command.
+                        configuration.givenCommandLineArguments[2] ===
+                            'build' ?
                             copyAdditionalFilesAndTidyUp :
                             tidyUp
 
@@ -756,11 +755,33 @@ const main = async (
         const closeHandler: ProcessHandler = (
             ...parameters: Array<unknown>
         ): void => {
-            if (!finished)
-                for (const closeEventHandler of closeEventHandlers)
-                    closeEventHandler(...parameters)
+            if (finished)
+                return
 
             finished = true
+
+            /*
+                NOTE: Close events provide an exit code, a signal name or an
+                uncaught error. Each handler has to run (to tidy up) and must
+                not throw: Throwing within an exit handler makes node exit
+                with code 7 instead of the original one.
+            */
+            for (const closeEventHandler of closeEventHandlers)
+                try {
+                    closeEventHandler(...parameters)
+                } catch (error) {
+                    console.error(error)
+                }
+
+            /*
+                NOTE: Listening to uncaught exceptions prevents node from
+                exiting, so exit after tidying up.
+            */
+            if (parameters[0] instanceof Error) {
+                console.error(parameters[0])
+
+                process.exit(1)
+            }
         }
         for (const closeEventName of CLOSE_EVENT_NAMES)
             process.on(closeEventName, closeHandler)

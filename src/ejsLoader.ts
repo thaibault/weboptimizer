@@ -371,8 +371,9 @@ export const loader = async function(
                             We have to use the templace class directly to get
                             the generated source code.
                          */
-                        const templateInstance =
-                            new ejs.Template(template, options)
+                        // NOTE: Compile the result of previous steps.
+                        const templateInstance: ejs.Template =
+                            new ejs.Template(result, options)
 
                         templateInstance.compile()
                         const compiledSourceCode =
